@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fruit splash</title>
-<meta name="claude:search" content="A gentle fruit-slicing game for toddlers, similar to Fruit Ninja but with no bombs, lives, ads or losing. Big fruit hops up from behind a market stall counter, and the player swipes or taps to slice it in a splash of juice. Works with several fingers at once on a tablet, with press-and-hold settings for grown-ups. Bright blue wall, striped awning, wooden counter.">
+<meta name="claude:search" content="A gentle fruit-slicing game for toddlers, similar to Fruit Ninja but with no bombs, lives, ads or losing. Big fruit hops up from behind a market stall counter, and the player swipes or taps to slice it in a splash of juice. It speeds up gently as the player does well, eases off when they miss, and counts, names colors and names fruit out loud. Works with several fingers at once on a tablet, with press-and-hold settings for grown-ups. Bright blue wall, striped awning, wooden counter.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fruit splash">
@@ -40,6 +40,7 @@ button:focus-visible{outline:4px solid #fff;outline-offset:3px;box-shadow:0 0 0 
 h2{margin:0;font:400 34px/1.05 "Lilita One",ui-rounded,sans-serif}
 fieldset{border:0;margin:0;padding:0}legend{padding:0 0 6px;font-weight:800}
 .opts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.opts.wide{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
 .opts button{background:#fdeccb;border-radius:12px}
 .opts button[aria-pressed=true]{background:var(--red);color:#fff;font-weight:800}
 .row{display:flex;flex-wrap:wrap;gap:10px}.row button{flex:1 1 130px;border-radius:12px;background:#fdeccb;padding:10px}
@@ -55,8 +56,10 @@ fieldset{border:0;margin:0;padding:0}legend{padding:0 0 6px;font-weight:800}
 <button id="start" type="button"><b>Fruit<br>splash</b><span>Tap to play</span></button>
 <div id="panel" role="dialog" aria-modal="true" aria-labelledby="ph" hidden><div>
   <h2 id="ph">For grown-ups</h2>
-  <fieldset><legend>Fruit speed</legend><div class="opts" data-k="speed"></div></fieldset>
+  <fieldset><legend>Starting speed</legend><div class="opts" data-k="speed"></div></fieldset>
   <fieldset><legend>How much fruit</legend><div class="opts" data-k="many"></div></fieldset>
+  <fieldset><legend>Gets harder as they play</legend><div class="opts" data-k="ramp"></div></fieldset>
+  <fieldset><legend>Say out loud</legend><div class="opts wide" data-k="learn"></div></fieldset>
   <fieldset><legend>Sound</legend><div class="opts" data-k="sound"></div></fieldset>
   <div class="row"><button id="full" type="button">Full screen</button><button id="reset" type="button">Count from 0</button><button id="done" type="button">Back to game</button></div>
 </div></div>
@@ -67,13 +70,17 @@ const rnd=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.random()*a.length|0];
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ---------- Settings: change the numbers here to tune the game ---------- */
-const OPTIONS={speed:['Slow','Medium','Fast'],many:['A little','Some','Lots'],sound:['On','Off']};
+const OPTIONS={speed:['Slow','Medium','Fast'],many:['A little','Some','Lots'],ramp:['On','Off'],learn:['Mix','Counting','Colors','Fruit names','Off'],sound:['On','Off']};
 const AIR_TIME=[4.4,3.3,2.4];          // seconds a fruit stays up
 const SPAWN_GAP=[1.5,1.0,.6];          // seconds between fruits
 const MAX_FRUIT=[2,4,7];               // most whole fruits on screen
 const HIT_SIZE=1.25;                   // over 1 = forgiving for small hands
-const PARTY_EVERY=10;                  // confetti after this many fruits
-let set={speed:0,many:1,sound:0};
+const PARTY_EVERY=10;                  // confetti and a fruit shower after this many fruits
+const SHOWER=4;                        // seconds the shower lasts
+const FASTER=.01, EASIER=.03;          // pace gained per slice, lost per miss (pace runs 0 to 1)
+const SIDES_AT=.3, BIG_AT=.15;         // pace when fruit starts flying in from the sides / big fruit appears
+const BIG_HITS=3;                      // swipes to split a big fruit
+let set={speed:0,many:1,ramp:0,learn:0,sound:0};
 try{set={...set,...JSON.parse(localStorage.getItem('fruit-splash')||'{}')}}catch{}
 
 /* ---------- Drawing the fruit (each about 100 units in radius) ---------- */
@@ -103,34 +110,34 @@ const seed=(g,x,y,a,c='#2a1512',l=8,w=4.5)=>fill(g,oval(l,w,x,y,a),c);
 const flaps=g=>ring(9,88,(x,y,a)=>leaf(g,x,y,a+.5,40,'#7cc24a'));
 
 const FRUIT=[
- {s:1.3,j:'#f4405a',
+ {n:'watermelon',c:'green',s:1.3,j:'#f4405a',
   out:g=>solid(g,circ(100),'#3fa045',()=>{g.strokeStyle='#1d6b32';g.lineWidth=15;for(const x of[-78,-40,0,40,78]){g.beginPath();g.moveTo(x*.3,-104);for(let i=1;i<9;i++)g.lineTo(x*Math.sin(i/9*Math.PI)*1.1+(i%2?8:-8),-104+i*23);g.lineTo(x*.3,104);g.stroke()}}),
   in:g=>{fill(g,circ(100),'#2a7d39');fill(g,circ(90),'#e6f5bf');fill(g,circ(81),'#f4405a');ring(10,54,(x,y,a)=>seed(g,x,y,a));ring(5,25,(x,y,a)=>seed(g,x,y,a))}},
- {s:1,j:'#ff9d1e',
+ {n:'orange',c:'orange',s:1,j:'#ff9d1e',
   out:g=>{solid(g,circ(100),'#ff9012',()=>{for(let i=1;i<60;i++)fill(g,circ(2.4,Math.cos(i*2.4)*i**.5*12.5,Math.sin(i*2.4)*i**.5*12.5),'#d96a0077')});leaf(g,2,-92,-.5)},
   in:g=>citrus(g,'#ff9012','#ffa62b')},
- {s:.95,j:'#ffe03d',
+ {n:'lemon',c:'yellow',s:.95,j:'#ffe03d',
   out:g=>solid(g,LEMON,'#ffd91f'),
   in:g=>{fill(g,LEMON,'#ffd91f');g.save();g.scale(.96,.74);citrus(g,'#ffd91f','#ffe95e');g.restore()}},
- {s:1,j:'#ffb3a8',
+ {n:'apple',c:'red',s:1,j:'#ffb3a8',
   out:g=>{stem(g,-66);leaf(g,8,-82,-.35);solid(g,APPLE,'#e02b35')},
   in:g=>{stem(g,-66);fill(g,APPLE,'#e02b35');g.save();g.scale(.91,.91);fill(g,APPLE,'#fff3cf');g.restore();fill(g,oval(24,34),'#f3dc9d');seed(g,-9,2,1.4,'#5b2d16',12,6);seed(g,9,2,1.7,'#5b2d16',12,6)}},
- {s:.9,j:'#8fd13f',
+ {n:'kiwi',c:'brown',s:.9,j:'#8fd13f',
   out:g=>solid(g,oval(104,92),'#96653a',()=>{g.strokeStyle='#6f4522';g.lineWidth=2.5;for(let i=1;i<80;i++){const x=Math.cos(i*2.4)*i**.5*11.5,y=Math.sin(i*2.4)*i**.5*10.5;g.beginPath();g.moveTo(x,y);g.lineTo(x+5,y+7);g.stroke()}}),
   in:g=>{fill(g,oval(104,92),'#96653a');fill(g,oval(96,84),'#7cc52f');fill(g,oval(66,56),'#a5dc55');fill(g,oval(30,22),'#f4f8d2');ring(18,45,(x,y,a)=>seed(g,x,y*.85,a,'#1c1a12',7,3.6))}},
- {s:.95,j:'#ff4f6d',
+ {n:'strawberry',c:'red',s:.95,j:'#ff4f6d',
   out:g=>{solid(g,BERRY,'#ea2843',()=>{for(let r=0;r<7;r++)for(let i=-3;i<=3;i++)seed(g,i*31+(r%2)*15,-54+r*24,1.57,'#ffd976',6,3.4)});cap(g)},
   in:g=>{fill(g,BERRY,'#ea2843');g.save();g.scale(.88,.88);fill(g,BERRY,'#ff8a96');g.scale(.62,.68);fill(g,BERRY,'#ffe3e1');g.restore();cap(g)}},
- {s:.85,j:'#b04fc4',
+ {n:'plum',c:'purple',s:.85,j:'#b04fc4',
   out:g=>{stem(g,-90);solid(g,circ(100),'#7b2d91',()=>{g.strokeStyle='#571a6b';g.lineWidth=7;g.beginPath();g.moveTo(0,-100);g.quadraticCurveTo(44,0,6,100);g.stroke()})},
   in:g=>{fill(g,circ(100),'#7b2d91');fill(g,circ(89),'#ffc55c');fill(g,circ(58),'#ffb03b');fill(g,oval(25,36,0,0,.3),'#8a4a22')}},
- {s:1.15,j:'#ffd23b',
+ {n:'pineapple',c:'yellow',s:1.15,j:'#ffd23b',
   out:g=>{crown(g);solid(g,oval(78,100,0,12),'#f3a81c',()=>{g.strokeStyle='#b96c0c';g.lineWidth=5;for(let i=-9;i<10;i++){g.beginPath();g.moveTo(i*30-120,-120);g.lineTo(i*30+120,130);g.moveTo(i*30+120,-120);g.lineTo(i*30-120,130);g.stroke()}})},
   in:g=>{crown(g);fill(g,oval(78,100,0,12),'#c9800f');fill(g,oval(68,90,0,12),'#ffe05c');g.strokeStyle='#f2b92e';g.lineWidth=4;ring(16,1,(x,y)=>{g.beginPath();g.moveTo(x*24,12+y*36);g.lineTo(x*56,12+y*76);g.stroke()});fill(g,oval(17,32,0,12),'#fff0a3')}},
- {s:1.05,j:'#fff0a8',
+ {n:'banana',c:'yellow',s:1.05,j:'#fff0a8',
   out:g=>{g.save();g.translate(0,-22);fill(g,NANA,'#ffd83a');g.save();g.clip(NANA);g.strokeStyle='#e0a514';g.lineWidth=20;g.beginPath();g.moveTo(-134,-30);g.bezierCurveTo(-120,60,-60,102,0,100);g.bezierCurveTo(70,100,124,50,132,-20);g.stroke();fill(g,circ(17,-122,-46),'#6b4a1e');fill(g,circ(18,122,-40),'#6b4a1e');g.restore();g.restore()},
   in:g=>{g.save();g.translate(0,-22);fill(g,NANA,'#fff4cc');g.strokeStyle='#ffd021';g.lineWidth=11;g.lineJoin='round';g.stroke(NANA);g.strokeStyle='#e3c98a';g.lineWidth=5;g.setLineDash([3,15]);g.lineCap='round';g.beginPath();g.moveTo(-104,2);g.bezierCurveTo(-60,80,70,90,110,4);g.stroke();g.restore()}},
- {s:1.05,j:'#ff5fa8',
+ {n:'dragon fruit',c:'pink',s:1.05,j:'#ff5fa8',
   out:g=>{flaps(g);solid(g,oval(92,100),'#ec3d8c',()=>{for(const[x,y,t]of[[-46,-20,-1.2],[14,-46,-1.5],[48,6,-1.9],[-16,24,-1.3],[-50,56,-1],[30,62,-1.8]])leaf(g,x,y,t,38,'#a5d65c')})},
   in:g=>{flaps(g);fill(g,oval(92,100),'#ec3d8c');fill(g,oval(79,87),'#fffafc');for(let i=1;i<52;i++)fill(g,circ(3.6,Math.cos(i*2.4)*i**.5*9.8,Math.sin(i*2.4)*i**.5*10.8),'#2b2230')}}
 ];
@@ -178,25 +185,59 @@ function squish(){
   s.buffer=noise;b.type='lowpass';b.frequency.setValueAtTime(rnd(2400,3400),n);b.frequency.exponentialRampToValueAtTime(260,n+.2);
   g.gain.setValueAtTime(.3,n);g.gain.exponentialRampToValueAtTime(.001,n+.24);s.connect(b).connect(g).connect(ac.destination);s.start(n);s.stop(n+.25);
 }
+/* Words use the device's own voice, so they need no files */
+const synth=window.speechSynthesis;let talk,utter;
+function say(text){
+  if(!synth||set.sound===1)return;
+  const go=()=>{utter=new SpeechSynthesisUtterance(text);utter.lang='en-US';utter.rate=.95;utter.pitch=1.15;synth.speak(utter)};
+  clearTimeout(talk);
+  if(synth.speaking||synth.pending){synth.cancel();talk=setTimeout(go,80)}else go();   // Safari can drop speech that starts right after a cancel
+}
+const hush=()=>{clearTimeout(talk);synth?.cancel()};
+const NUM=['One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten'];
+/* Every run up to the confetti has one theme. Mix takes turns: counting, colors, fruit names. */
+function narrate(o){
+  const mode=OPTIONS.learn[set.learn],n=(count-1)%PARTY_EVERY,full=n===PARTY_EVERY-1;
+  if(mode==='Off')return;
+  const theme=mode==='Mix'?['Counting','Colors','Fruit names'][Math.floor((count-1)/PARTY_EVERY)%3]:mode;
+  if(theme==='Counting'){floats.push({x:o.x,y:o.y,n:n+1,t:0});say(NUM[n]+(full?'! Hooray!':'!'))}
+  else if(full)say('Hooray!');
+  else if(!synth?.speaking)say((theme==='Colors'?o.f.c:o.f.n)+'!');   // let the last word finish
+}
 const SCALE=[262,294,330,392,440,523,587,659,784,880];
 
 /* ---------- Game ---------- */
-let fruits=[],halves=[],drops=[],splats=[],bits=[],count=0,on=false,paused=false,wait=.2,last=0,lastKind=-1;
+let fruits=[],halves=[],drops=[],splats=[],bits=[],count=0,on=false,paused=false,wait=.2,last=0,lastKind=-1,pace=0,shower=0,floats=[];
 const fingers=new Map(), trails=[];
 function toss(){
   let k;do k=Math.random()*FRUIT.length|0;while(k===lastKind);lastKind=k;
-  const f=FRUIT[k],r=R*f.s,T=AIR_TIME[set.speed]*rnd(.92,1.1),y=H+r*.5,h=y-rnd(.24,.46)*H,g=8*h/(T*T),m=Math.min(r*1.2,W*.3),x=rnd(m,W-m),x2=Math.max(m,Math.min(W-m,x+rnd(-.3,.3)*W));
-  fruits.push({f,r,x,y,g,vx:(x2-x)/T,vy:-g*T/2,a:rnd(-.4,.4),va:rnd(-1,1)*1.1});
+  const f=FRUIT[k],big=on&&pace>BIG_AT&&!shower&&!fruits.some(o=>o.need)&&Math.random()<.15;
+  const r=R*f.s*(big?1.6:1-.15*pace),T=Math.max(1.7,AIR_TIME[set.speed]*(1-.45*pace))*rnd(.92,1.1)*(big?1.25:1),m=Math.min(r*1.2,W*.3);
+  const o={f,r,a:rnd(-.4,.4),va:rnd(-1,1)*(big?.4:1.1),need:big?BIG_HITS:0,cuts:[],cd:0,extra:big||shower>0};
+  if(!big&&pace>SIDES_AT&&Math.random()<.25){
+    const d=pick([-1,1]);o.x=W/2-d*(W/2+r);o.y=H*.62;o.g=3.2*H/(T*T);o.vy=-Math.sqrt(.4*o.g*H);o.vx=d*W*rnd(.5,.8)/T;
+  }else{
+    const y=H+r*.5,h=y-rnd(.24,.46)*H,x=rnd(m,W-m),x2=Math.max(m,Math.min(W-m,x+rnd(-.3,.3)*W));
+    o.x=x;o.y=y;o.g=8*h/(T*T);o.vx=(x2-x)/T;o.vy=-o.g*T/2;
+  }
+  fruits.push(o);
+}
+function splash(o,n){for(let i=0;i<n;i++){const a=rnd(0,TAU),v=R*rnd(1.5,6);drops.push({x:o.x,y:o.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-R*2,r:R*rnd(.04,.12),c:o.f.j,t:0})}}
+function chop(o,ang){                    // big fruit: each swipe leaves a cut until it splits
+  o.cd=.22;o.cuts.push([ang-o.a,rnd(-.4,.4)*o.r]);
+  if(o.cuts.length>=o.need)return slice(o,ang);
+  o.vy=Math.min(o.vy,-H*.16);splash(o,calm?4:10);squish();tone(SCALE[o.cuts.length*2],.02,.25);
 }
 function slice(o,ang){
-  o.dead=true;count++;$('count').textContent=count;
+  o.dead=true;count++;$('count').textContent=count;if(set.ramp===0)pace=Math.min(1,pace+FASTER);
   const nx=-Math.sin(ang),ny=Math.cos(ang);
   for(const s of[-1,1])halves.push({...o,cut:ang-o.a,side:s,vx:o.vx*.5+nx*s*R*1.7,vy:Math.min(o.vy*.4,0)+ny*s*R*1.2-R*1.2,va:s*rnd(.6,1.6),g:R*9});
   const blobs=[[0,0,o.r*.5]];for(let i=0;i<9;i++){const a=rnd(0,TAU),d=o.r*rnd(.4,1.15);blobs.push([Math.cos(a)*d,Math.sin(a)*d,o.r*rnd(.08,.3)])}
   splats.push({x:o.x,y:o.y,c:o.f.j,t:0,blobs});if(splats.length>14)splats.shift();
-  for(let i=0;i<(calm?5:16);i++){const a=rnd(0,TAU),v=R*rnd(1.5,6);drops.push({x:o.x,y:o.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-R*2,r:R*rnd(.04,.12),c:o.f.j,t:0})}
+  splash(o,calm?5:16);
   squish();tone(SCALE[(count-1)%10],.02,.35);
-  if(count%PARTY_EVERY===0)party();
+  narrate(o);
+  if(count%PARTY_EVERY===0){party();shower=SHOWER;wait=0}
 }
 function party(){
   const e=$('count');e.classList.remove('pop');void e.offsetWidth;e.classList.add('pop');
@@ -206,7 +247,7 @@ function party(){
 const segDist=(px,py,x1,y1,x2,y2)=>{const dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((px-x1)*dx+(py-y1)*dy)/l)):0;return Math.hypot(px-x1-t*dx,py-y1-t*dy)};
 function hit(x1,y1,x2,y2){
   const ang=Math.hypot(x2-x1,y2-y1)>3?Math.atan2(y2-y1,x2-x1):rnd(-.7,.7);
-  for(const o of fruits)if(!o.dead&&o.y<H-bar*.5&&segDist(o.x,o.y,x1,y1,x2,y2)<o.r*HIT_SIZE)slice(o,ang);
+  for(const o of fruits)if(!o.dead&&o.cd<=0&&o.y<H-bar*.5&&segDist(o.x,o.y,x1,y1,x2,y2)<o.r*(o.need?1:HIT_SIZE))o.need?chop(o,ang):slice(o,ang);
 }
 cv.addEventListener('pointerdown',e=>{if(!on||paused)return;wake();try{cv.setPointerCapture(e.pointerId)}catch{}
   const p={x:e.clientX,y:e.clientY,pts:[]};p.pts.push([p.x,p.y,performance.now()]);fingers.set(e.pointerId,p);trails.push(p);hit(p.x,p.y,p.x,p.y)});
@@ -216,9 +257,13 @@ for(const n of['touchstart','touchmove','touchend'])cv.addEventListener(n,e=>{if
 for(const n of['gesturestart','contextmenu','dblclick'])document.addEventListener(n,e=>e.preventDefault());
 
 function step(dt){
-  wait-=dt;if(wait<=0){if(fruits.length<(on?MAX_FRUIT[set.many]:3))toss();wait=SPAWN_GAP[set.many]*rnd(.8,1.2)}
+  shower=Math.max(0,shower-dt);
+  const most=!on?3:shower?MAX_FRUIT[set.many]*2:MAX_FRUIT[set.many]+Math.round(3*pace);
+  wait-=dt;if(wait<=0){if(fruits.length<most)toss();wait=SPAWN_GAP[set.many]*(shower?.35:1-.5*pace)*rnd(.8,1.2)}
   for(const l of[fruits,halves]){for(const o of l){o.vy+=o.g*dt;o.x+=o.vx*dt;o.y+=o.vy*dt;o.a+=o.va*dt}}
   if(on)for(const p of fingers.values())hit(p.x,p.y,p.x,p.y);
+  for(const o of fruits){o.cd-=dt;if(on&&!o.dead&&!o.extra&&o.vy>0&&o.y>H+o.r)pace=Math.max(0,pace-EASIER)}   // missed one: ease off
+  for(const f of floats){f.t+=dt;f.y-=R*1.2*dt}floats=floats.filter(f=>f.t<1.1);
   fruits=fruits.filter(o=>!o.dead&&!(o.vy>0&&o.y>H+o.r));halves=halves.filter(o=>o.y<H+o.r*1.6);
   for(const d of drops){d.t+=dt;d.vy+=R*14*dt;d.x+=d.vx*dt;d.y+=d.vy*dt}drops=drops.filter(d=>d.t<1.2&&d.y<H);
   for(const s of splats)s.t+=dt;splats=splats.filter(s=>s.t<4);
@@ -229,11 +274,15 @@ function draw(now){
   for(const s of splats){ctx.globalAlpha=Math.min(.85,(4-s.t)*.4);ctx.fillStyle=s.c;ctx.beginPath();for(const[x,y,r]of s.blobs){ctx.moveTo(s.x+x+r,s.y+y);ctx.arc(s.x+x,s.y+y,r,0,TAU)}ctx.fill()}
   ctx.globalAlpha=1;
   for(const o of halves){const z=o.r*3.4;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.a);ctx.rotate(o.cut);ctx.beginPath();ctx.rect(-z,o.side<0?-z:0,z*2,z);ctx.clip();ctx.rotate(-o.cut);ctx.drawImage(o.f.inC,-z/2,-z/2,z,z);ctx.restore()}
-  for(const o of fruits){const z=o.r*3.4;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.a);ctx.drawImage(o.f.outC,-z/2,-z/2,z,z);ctx.restore()}
+  for(const o of fruits){const z=o.r*3.4;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.a);ctx.drawImage(o.f.outC,-z/2,-z/2,z,z);ctx.lineCap='round';
+    for(const[a,d]of o.cuts){const l=Math.sqrt(o.r*o.r-d*d)*.7;ctx.save();ctx.rotate(a);for(const[c,w]of[['#fff6dc',.15],[o.f.j,.08]]){ctx.strokeStyle=c;ctx.lineWidth=o.r*w;ctx.beginPath();ctx.moveTo(-l,d);ctx.lineTo(l,d);ctx.stroke()}ctx.restore()}
+    ctx.restore()}
   for(const d of drops){ctx.fillStyle=d.c;ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,TAU);ctx.fill()}
   ctx.drawImage(front,0,H-bar-20,W,bar+20);
   for(const b of bits){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);ctx.fillStyle=b.c;ctx.fillRect(-b.s/2,-b.s/4,b.s,b.s/2);ctx.restore()}
-  ctx.lineCap='round';
+  ctx.font=`${R*1.5}px "Lilita One",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=R*.2;ctx.strokeStyle='#fff';ctx.fillStyle='#e5383b';
+  for(const f of floats){ctx.globalAlpha=Math.min(1,(1.1-f.t)*3);ctx.strokeText(f.n,f.x,f.y);ctx.fillText(f.n,f.x,f.y)}
+  ctx.globalAlpha=1;ctx.lineCap='round';
   for(let i=trails.length;i--;){const p=trails[i];p.pts=p.pts.filter(q=>now-q[2]<190);if(!p.pts.length){if(![...fingers.values()].includes(p))trails.splice(i,1);continue}
     for(const[c,w]of[['#ffd91f',R*.3],['#ffffff',R*.17]]){ctx.strokeStyle=c;for(let j=1;j<p.pts.length;j++){const a=p.pts[j-1],b=p.pts[j];ctx.lineWidth=Math.max(1,w*j/p.pts.length);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}}}
 }
@@ -241,22 +290,22 @@ function frame(t){const dt=Math.min(.034,(t-last)/1000||0);last=t;if(!paused)ste
 
 /* ---------- Buttons ---------- */
 function begin(){on=true;$('start').hidden=true}
-$('start').addEventListener('click',()=>{wake();begin();tone(523,.05);tone(784,.17)});
+$('start').addEventListener('click',()=>{wake();begin();say("Let's slice some fruit!");tone(523,.05);tone(784,.17)});
 function drawOptions(){for(const box of document.querySelectorAll('.opts')){const k=box.dataset.k;box.innerHTML=OPTIONS[k].map((n,i)=>`<button type="button" id="${k}-${i}" aria-pressed="${set[k]===i}">${n}</button>`).join('')}}
-document.querySelectorAll('.opts').forEach(b=>b.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const id=t.id;set[b.dataset.k]=+id.split('-')[1];drawOptions();$(id).focus();try{localStorage.setItem('fruit-splash',JSON.stringify(set))}catch{}}));
-const openPanel=()=>{paused=true;fingers.clear();$('grown').classList.remove('held');$('panel').hidden=false;$('done').focus({preventScroll:true})};
+document.querySelectorAll('.opts').forEach(b=>b.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const id=t.id;set[b.dataset.k]=+id.split('-')[1];if(b.dataset.k==='ramp'||b.dataset.k==='speed')pace=0;drawOptions();$(id).focus();try{localStorage.setItem('fruit-splash',JSON.stringify(set))}catch{}}));
+const openPanel=()=>{paused=true;hush();fingers.clear();$('grown').classList.remove('held');$('panel').hidden=false;$('done').focus({preventScroll:true})};
 let hold;const G=$('grown');
 G.addEventListener('pointerdown',()=>{G.classList.add('held');clearTimeout(hold);hold=setTimeout(openPanel,1200)});
 for(const n of['pointerup','pointerleave','pointercancel'])G.addEventListener(n,()=>{clearTimeout(hold);G.classList.remove('held')});
 G.addEventListener('click',e=>{if(e.detail===0&&e.pointerType!=='touch')openPanel()});
 $('done').addEventListener('click',()=>{wake();$('panel').hidden=true;paused=false;G.focus({preventScroll:true})});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&paused)$('done').click()});
-$('reset').addEventListener('click',()=>{count=0;$('count').textContent=0;$('done').click()});
+$('reset').addEventListener('click',()=>{count=pace=shower=0;$('count').textContent=0;$('done').click()});
 const root=document.documentElement,goFull=root.requestFullscreen||root.webkitRequestFullscreen;
 if(!goFull||navigator.standalone||matchMedia('(display-mode:standalone)').matches)$('full').hidden=true;
 $('full').addEventListener('click',()=>{try{const now=document.fullscreenElement||document.webkitFullscreenElement;
   Promise.resolve(now?(document.exitFullscreen||document.webkitExitFullscreen).call(document):goFull.call(root)).catch(()=>{$('full').textContent='Not available here'})}catch{$('full').textContent='Not available here'}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){fingers.clear();ac?.suspend?.()}else if(on)wake()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){hush();fingers.clear();ac?.suspend?.()}else if(on)wake()});
 addEventListener('resize',resize);
 
 const boot=d=>{count=+d?.n||0;$('count').textContent=count;if(d?.on)begin()};
